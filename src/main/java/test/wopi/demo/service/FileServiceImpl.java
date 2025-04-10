@@ -1,0 +1,104 @@
+package test.wopi.demo.service;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import test.wopi.demo.model.CheckFileInfoResponse;
+import org.springframework.stereotype.Service;
+import test.wopi.demo.model.FileMeta;
+
+import java.io.*;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
+import java.util.Base64;
+
+/**
+ * 文件服务实现类，提供了文件相关的操作实现。
+ */
+@Service
+public class FileServiceImpl implements FileService {
+
+    private static final Logger logger = LoggerFactory.getLogger(FileServiceImpl.class);
+
+    /**
+     * The file path where the WOPI (Web Application Open Platform Interface) files are stored.
+     * This value is injected from the application properties using the key "wopi.file-path".
+     */
+    @Value("${wopi.file-path}")
+    private String filePath;
+
+    public CheckFileInfoResponse getFileInfo(String fileId) {
+        Path path = Paths.get(this.filePath, fileId);
+        File file = path.toFile();
+
+        if (!file.exists()) {
+            return null;
+        }
+
+        CheckFileInfoResponse response = new CheckFileInfoResponse();
+        try {
+            response.setBaseFileName(file.getName());
+            response.setSize(file.length());
+            response.setSha256(calculateSHA256(path));
+            response.setUserId("user123");  // 假设当前用户ID为"user123"
+            response.setOwnerId("user123");
+            response.setUserCanWrite(true);  // 假设用户可以写入
+            response.setUserCanNotWriteRelative(false);  // 假设用户可以写入相对路径
+            response.setLastModifiedTime(Instant.ofEpochMilli(file.lastModified()).toString());
+            response.setVersion("1.0.0");  // 假设版本号
+            response.setUserFriendlyName("User Friendly Name");  // 假设用户友好名称
+            response.setUserCanRename(true);
+            response.setSupportsUpdate(true);
+            response.setSupportsLocks(true);
+            response.setSupportsGetLock(true);
+        } catch (Exception e) {
+            logger.error(e.getMessage(),e);
+            return null;
+        }
+
+        return response;
+    }
+
+
+    @Override
+    public FileMeta getFileMeta(String fileId) {
+        CheckFileInfoResponse fileInfo = getFileInfo(fileId);
+        FileMeta meta = new FileMeta();
+        if (fileInfo != null) {
+            meta.setFileName(fileInfo.getBaseFileName());
+            meta.setMimeType("text/plain");
+            meta.setSize(fileInfo.getSize());
+            return meta;
+        }
+        return null;
+    }
+
+    @Override
+    public InputStream getFileStream(String fileId) {
+        Path path = Paths.get(this.filePath, fileId);
+        File file = path.toFile();
+        try {
+            return new FileInputStream(file);
+        } catch (FileNotFoundException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    /**
+     * 计算给定文件的SHA-256哈希值，并将其编码为Base64字符串。
+     *
+     * @param filePath 文件路径
+     * @return 给定文件的SHA-256哈希值的Base64编码字符串
+     * @throws IOException 如果读取文件时发生I/O错误
+     * @throws NoSuchAlgorithmException 如果无法找到SHA-256算法
+     */
+    private String calculateSHA256(Path filePath) throws IOException, NoSuchAlgorithmException {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        byte[] hash = digest.digest(Files.readAllBytes(filePath));
+        return Base64.getEncoder().encodeToString(hash);
+    }
+}
