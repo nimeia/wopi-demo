@@ -33,4 +33,20 @@ public interface FileService {
      * @return 指定文件的 {@link InputStream} 对象，如果文件不存在则返回 null
      */
     InputStream getFileStream(String fileId);
+
+    /**
+     * 保存文件内容到指定的文件ID。
+     *
+     * @param fileId 文件的唯一标识符
+     * @param fileContentStream 包含文件内容的输入流
+     */
+    void saveFile(String fileId, InputStream fileContentStream);
+
+    /**
+     * 获取指定文件的版本信息。
+     *
+     * @param fileId 文件的唯一标识符
+     * @return 指定文件的版本号，如果文件不存在则返回 null
+     */
+    String getFileVersion(String fileId);
 }

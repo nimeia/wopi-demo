@@ -1,6 +1,8 @@
 package test.wopi.demo.api;
 
+import ch.qos.logback.core.util.StringUtil;
 import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -11,10 +13,13 @@ import test.wopi.demo.model.FileMeta;
 import test.wopi.demo.model.PutRelativeFileResponse;
 import test.wopi.demo.service.FileService;
 import test.wopi.demo.service.LockService;
+import test.wopi.demo.util.WopiHeaders;
 
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Map;
+import java.util.Optional;
 
 @RestController
 @RequestMapping("/wopi/files")
@@ -46,6 +51,7 @@ public class WopiController {
 
         InputStream inputStream = fileService.getFileStream(fileId);
         return ResponseEntity.ok()
+                .header(WopiHeaders.HEADER_X_WOPI_ITEM_VERSION,fileService.getFileVersion(fileId))
                 .contentLength(meta.getSize())
                 .contentType(MediaType.parseMediaType(meta.getMimeType()))
                 .body(new InputStreamResource(inputStream));
@@ -53,64 +59,157 @@ public class WopiController {
 
     // 3. PutFile (POST) — 保存文档
     @PostMapping("/{fileId}/contents")
-    public ResponseEntity<Void> putFileContents(@PathVariable String fileId,
-                                                @RequestBody byte[] content) {
-        // ...
-        return null;
+    public ResponseEntity<Void> putFile(
+            @PathVariable("fileId") String fileId,
+            @RequestParam("access_token") String accessToken,
+            @RequestHeader(value = WopiHeaders.HEADER_X_WOPI_OVERRIDE, required = false) String override,
+            @RequestHeader(value = WopiHeaders.HEADER_X_WOPI_LOCK, required = false) String requestedLock,
+            HttpServletRequest request
+    ) throws IOException {
+        // 检查 lock
+        String currentLock = lockService.getCurrentLock(fileId);
+        if (StringUtil.isNullOrEmpty(currentLock)) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .header(WopiHeaders.HEADER_X_WOPI_LOCK, "")
+                    .header(WopiHeaders.HEADER_X_WOPI_LOCK_FAILURE_REASON, "File is unlock")
+                    .build();
+        }else {
+            if (requestedLock == null || !requestedLock.equals(currentLock)) {
+                return ResponseEntity.status(HttpStatus.CONFLICT)
+                        .header(WopiHeaders.HEADER_X_WOPI_LOCK, currentLock)
+                        .header(WopiHeaders.HEADER_X_WOPI_LOCK_FAILURE_REASON, "Lock mismatch during save")
+                        .build();
+            }
+        }
 
+        // 保存文件内容
+        fileService.saveFile(fileId, request.getInputStream());
+        String newVersion = fileService.getFileVersion(fileId);
+
+        return ResponseEntity.ok()
+                .header(WopiHeaders.HEADER_X_WOPI_LOCK,currentLock)
+                .header(WopiHeaders.HEADER_X_WOPI_ITEM_VERSION, newVersion)
+                .build();
     }
 
-    // 5. Unlock (POST)
-    @PostMapping("/{fileId}/unlock")
-    public ResponseEntity<Void> unlock(@PathVariable String fileId,
-                                       @RequestHeader("X-WOPI-Lock") String lockId) {
-        // ...
-        return null;
-
-    }
 
     // 6. GetLock (POST)
     @PostMapping("/{fileId}")
     public ResponseEntity<?> getLock(@PathVariable String fileId,
-                                            @RequestParam("access_token") String accessToken,
-                                            @RequestHeader("X-WOPI-Override") String override,
-                                            @RequestHeader(value = "X-WOPI-Lock", required = false) String lockId) {
+                                     @RequestParam("access_token") String accessToken,
+                                     @RequestHeader(value = WopiHeaders.HEADER_X_WOPI_OVERRIDE) String override,
+                                     @RequestHeader(value = WopiHeaders.HEADER_X_WOPI_LOCK, required = false) String lockId,
+                                     @RequestHeader(value = WopiHeaders.HEADER_X_WOPI_OLD_LOCK, required = false) String oldLock
+    ) {
         switch (override.toUpperCase()) {
             case "LOCK":
-                return handleLock(fileId, accessToken, lockId);
+                if(StringUtil.isNullOrEmpty(oldLock)){
+                    return handleLock(fileId, accessToken, lockId);
+                }else{
+                    return unlockAndRelock(fileId, accessToken, lockId,oldLock);
+                }
             case "GET_LOCK":
                 return handleGetLock(fileId, accessToken);
             case "REFRESH_LOCK":
-                return refreshLock(fileId,accessToken,lockId);
+                return refreshLock(fileId, accessToken, lockId);
+            case "UNLOCK":
+                return unlock(fileId, accessToken, lockId);
             default:
                 return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED)
                         .body("Unsupported WOPI operation: " + override);
         }
     }
 
-    private ResponseEntity<?> handleGetLock(String fileId, String accessToken) {
-        if (!lockService.isTokenValid(fileId, accessToken)) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Invalid access_token");
+    private ResponseEntity<?> unlockAndRelock(String fileId, String accessToken, String newLock, String oldLock) {
+        if (newLock == null || newLock.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
+        }
+
+        String currentLock = lockService.getCurrentLock(fileId);
+        if (currentLock.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .header(WopiHeaders.HEADER_X_WOPI_LOCK, "")
+                    .build();
+        }
+
+        String expectedOldLock = oldLock != null ? oldLock : newLock;
+
+        if (!currentLock.equals(expectedOldLock)) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .header(WopiHeaders.HEADER_X_WOPI_LOCK, currentLock)
+                    .header(WopiHeaders.HEADER_X_WOPI_LOCK_FAILURE_REASON, "Lock mismatch in unlockAndRelock")
+                    .build();
+        }
+        lockService.clearLock(fileId);
+        lockService.setLock(fileId, newLock);
+        return ResponseEntity.ok().build();
+    }
+
+    private ResponseEntity<?> unlock(String fileId, String accessToken, String requestedLock) {
+        if (requestedLock == null || requestedLock.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
+        }
+
+        String currentLock = lockService.getCurrentLock(fileId);
+        if (StringUtil.isNullOrEmpty(currentLock)) {
+            return ResponseEntity.ok()
+                    .header(WopiHeaders.HEADER_X_WOPI_LOCK, "")
+                    .build();
+        }
+
+        if (!currentLock.equals(requestedLock)) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .header(WopiHeaders.HEADER_X_WOPI_LOCK, currentLock)
+                    .header(WopiHeaders.HEADER_X_WOPI_LOCK_FAILURE_REASON, "Lock mismatch")
+                    .build();
+        }
+
+        lockService.clearLock(fileId);
+        return ResponseEntity.ok()
+                .header(WopiHeaders.HEADER_X_WOPI_ITEM_VERSION,fileService.getFileVersion(fileId))
+                .build();
+    }
+
+    private ResponseEntity<?> refreshLock(String fileId, String accessToken, String requestedLock) {
+        if (requestedLock == null || requestedLock.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
         }
 
         String currentLock = lockService.getCurrentLock(fileId);
 
+        if (currentLock.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .header(WopiHeaders.HEADER_X_WOPI_LOCK, "")
+                    .build();
+        }
+
+        if (!currentLock.equals(requestedLock)) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .header(WopiHeaders.HEADER_X_WOPI_LOCK, currentLock)
+                    .header(WopiHeaders.HEADER_X_WOPI_LOCK_FAILURE_REASON, "Lock mismatch")
+                    .build();
+        }
+
+        lockService.refreshLock(fileId);
+        return ResponseEntity.ok().build();
+    }
+
+    private ResponseEntity<?> handleGetLock(String fileId, String accessToken) {
+        String currentLock = lockService.getCurrentLock(fileId);
         if (currentLock != null) {
             return ResponseEntity.ok()
-                    .header("X-WOPI-Lock", currentLock)
+                    .header(WopiHeaders.HEADER_X_WOPI_LOCK, currentLock)
                     .build();
         } else {
-            return ResponseEntity.ok().build(); // 文件未加锁
+            return ResponseEntity.ok()
+                    .header(WopiHeaders.HEADER_X_WOPI_LOCK, "")
+                    .build(); // 文件未加锁
         }
     }
 
     private ResponseEntity<?> handleLock(String fileId, String accessToken, String lockId) {
         if (lockId == null || lockId.trim().isEmpty()) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("Missing X-WOPI-Lock header");
-        }
-
-        if (!lockService.isTokenValid(fileId, accessToken)) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Invalid access_token");
         }
 
         String currentLock = lockService.getCurrentLock(fileId);
@@ -120,6 +219,7 @@ public class WopiController {
             lockService.setLock(fileId, lockId);
             return ResponseEntity.ok()
                     .contentType(MediaType.APPLICATION_JSON)
+                    .header(WopiHeaders.HEADER_X_WOPI_ITEM_VERSION,fileService.getFileVersion(fileId))
                     .body(Map.of("SupportsUpdate", true));
         }
 
@@ -128,6 +228,7 @@ public class WopiController {
             lockService.refreshLock(fileId);
             return ResponseEntity.ok()
                     .contentType(MediaType.APPLICATION_JSON)
+                    .header(WopiHeaders.HEADER_X_WOPI_ITEM_VERSION,fileService.getFileVersion(fileId))
                     .body(Map.of("SupportsUpdate", true));
         }
 
@@ -136,16 +237,6 @@ public class WopiController {
                 .header("X-WOPI-Lock", currentLock)
                 .header("X-WOPI-LockFailureReason", "Lock mismatch: file is locked by another client.")
                 .body("Lock mismatch");
-    }
-
-    // 7. UnlockAndRelock (POST)
-    @PostMapping("/{fileId}/unlockandrelock")
-    public ResponseEntity<Void> unlockAndRelock(@PathVariable String fileId,
-                                                @RequestHeader("X-WOPI-OldLock") String oldLockId,
-                                                @RequestHeader("X-WOPI-Lock") String newLockId) {
-        // ...
-        return null;
-
     }
 
     // 8. PutRelativeFile (POST)

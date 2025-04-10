@@ -11,6 +11,8 @@ public class WopiHeaders {
     public static final String HEADER_X_WOPI_REQUESTED_NAME = "X-WOPI-RequestedName";
     public static final String HEADER_X_WOPI_ITEM_VERSION = "X-WOPI-ItemVersion";
     public static final String HEADER_AUTHORIZATION = "Authorization";
+    public static final String HEADER_X_WOPI_LOCK_FAILURE_REASON = "X-WOPI-LockFailureReason";
+    public static final String HEADER_X_WOPI_LOCKED_BY_OTHER_INTERFACE = "X-WOPI-LockedByOtherInterface";
     public static final String HEADER_BEARER_ = "Bearer ";
     private final String accessToken;
     private final String lock;

@@ -44,7 +44,7 @@ public class AccessTokenInterceptor implements HandlerInterceptor {
         }
 
         // Log request body
-        StringBuilder requestBody = new StringBuilder();
+        /*StringBuilder requestBody = new StringBuilder();
         try (BufferedReader reader = request.getReader()) {
             String line;
             while ((line = reader.readLine()) != null) {
@@ -52,7 +52,7 @@ public class AccessTokenInterceptor implements HandlerInterceptor {
             }
         }
         log.info("Request Body: {}", requestBody.toString());
-        log.info("\n");
+        log.info("\n");*/
 
         // 1. 提取 access_token（支持 URL 参数 和 Authorization Header）
         String accessToken = request.getParameter("access_token");

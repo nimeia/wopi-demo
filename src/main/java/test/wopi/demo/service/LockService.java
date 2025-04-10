@@ -1,11 +1,8 @@
 package test.wopi.demo.service;
 
-public interface LockService {
+import java.util.Optional;
 
-    /**
-     * 校验 access_token 是否有效
-     */
-    boolean isTokenValid(String fileId, String accessToken);
+public interface LockService {
 
     /**
      * 获取当前文件的锁，如果没有则返回 null

@@ -49,12 +49,13 @@ public class FileServiceImpl implements FileService {
             response.setUserCanWrite(true);  // 假设用户可以写入
             response.setUserCanNotWriteRelative(false);  // 假设用户可以写入相对路径
             response.setLastModifiedTime(Instant.ofEpochMilli(file.lastModified()).toString());
-            response.setVersion("1.0.0");  // 假设版本号
+            response.setVersion(getFileVersion(fileId));  // 假设版本号
             response.setUserFriendlyName("User Friendly Name");  // 假设用户友好名称
             response.setUserCanRename(true);
             response.setSupportsUpdate(true);
             response.setSupportsLocks(true);
             response.setSupportsGetLock(true);
+            response.setSupportsExtendedLockLength(true);
         } catch (Exception e) {
             logger.error(e.getMessage(),e);
             return null;
@@ -86,6 +87,30 @@ public class FileServiceImpl implements FileService {
         } catch (FileNotFoundException e) {
             throw new RuntimeException(e);
         }
+    }
+
+    @Override
+    public void saveFile(String fileId, InputStream fileContentStream) {
+        Path path = Paths.get(this.filePath, fileId);
+        try (OutputStream outputStream = new FileOutputStream(path.toFile())) {
+            byte[] buffer = new byte[1024];
+            int bytesRead;
+            while ((bytesRead = fileContentStream.read(buffer)) != -1) {
+                outputStream.write(buffer, 0, bytesRead);
+            }
+        } catch (IOException e) {
+            throw new RuntimeException("Failed to save file: " + fileId, e);
+        }
+    }
+
+    @Override
+    public String getFileVersion(String fileId) {
+        Path path = Paths.get(this.filePath, fileId);
+        File file = path.toFile();
+        if (!file.exists()) {
+            throw new RuntimeException("File not found: " + fileId);
+        }
+        return Instant.ofEpochMilli(file.lastModified()).toString();
     }
 
     /**
