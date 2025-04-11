@@ -15,6 +15,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.Base64;
+import java.time.Instant; // New import
 
 /**
  * 文件服务实现类，提供了文件相关的操作实现。
@@ -56,6 +57,7 @@ public class FileServiceImpl implements FileService {
             response.setSupportsLocks(true);
             response.setSupportsGetLock(true);
             response.setSupportsExtendedLockLength(true);
+            response.setSupportsDeleteFile(true);
         } catch (Exception e) {
             logger.error(e.getMessage(),e);
             return null;
@@ -90,7 +92,8 @@ public class FileServiceImpl implements FileService {
     }
 
     @Override
-    public void saveFile(String fileId, InputStream fileContentStream) {
+    public Long saveFile(String fileId, InputStream fileContentStream) {
+        Long fileSize = 0L;
         Path path = Paths.get(this.filePath, fileId);
         try (OutputStream outputStream = new FileOutputStream(path.toFile())) {
             byte[] buffer = new byte[1024];
@@ -101,6 +104,7 @@ public class FileServiceImpl implements FileService {
         } catch (IOException e) {
             throw new RuntimeException("Failed to save file: " + fileId, e);
         }
+        return fileSize;
     }
 
     @Override
@@ -111,6 +115,60 @@ public class FileServiceImpl implements FileService {
             throw new RuntimeException("File not found: " + fileId);
         }
         return Instant.ofEpochMilli(file.lastModified()).toString();
+    }
+
+    @Override
+    public String generateFileId(String targetName) {
+        return targetName.replaceAll("[^a-zA-Z0-9_.-]", "_");
+    }
+
+    @Override
+    public boolean exists(String newFileId) {
+        Path path = Paths.get(this.filePath, newFileId);
+        File file = path.toFile();
+        return file.exists();
+    }
+
+
+    @Override
+    public String generateUniqueFileId(String baseName) {
+        String name = baseName;
+        int index = 1;
+        while (exists(generateFileId(name))) {
+            int dotIndex = baseName.lastIndexOf(".");
+            if (dotIndex > 0) {
+                name = baseName.substring(0, dotIndex) + "(" + index + ")" + baseName.substring(dotIndex);
+            } else {
+                name = baseName + "(" + index + ")";
+            }
+            index++;
+        }
+        return generateFileId(name);
+    }
+
+    @Override
+    public Object getFileAccessUrl(String newFileId) {
+        //todo 生成访问url
+        return "http://localhost:8080/wopi/files/" + newFileId + "?access_token=" +"MyAccessToken";
+    }
+
+    @Override
+    public void deleteFile(String fileId) {
+        try {
+            Files.deleteIfExists(Paths.get(this.filePath, fileId));
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    @Override
+    public String getHostViewUrl(String newFileId) {
+        return "http://Not/Imp";
+    }
+
+    @Override
+    public String getHostEditUrl(String newFileId) {
+        return "http://Not/Imp";
     }
 
     /**

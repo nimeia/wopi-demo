@@ -13,13 +13,13 @@ import test.wopi.demo.model.FileMeta;
 import test.wopi.demo.model.PutRelativeFileResponse;
 import test.wopi.demo.service.FileService;
 import test.wopi.demo.service.LockService;
+import test.wopi.demo.util.FileNameUtils;
 import test.wopi.demo.util.WopiHeaders;
 
-import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.HashMap;
 import java.util.Map;
-import java.util.Optional;
 
 @RestController
 @RequestMapping("/wopi/files")
@@ -51,7 +51,7 @@ public class WopiController {
 
         InputStream inputStream = fileService.getFileStream(fileId);
         return ResponseEntity.ok()
-                .header(WopiHeaders.HEADER_X_WOPI_ITEM_VERSION,fileService.getFileVersion(fileId))
+                .header(WopiHeaders.HEADER_X_WOPI_ITEM_VERSION, fileService.getFileVersion(fileId))
                 .contentLength(meta.getSize())
                 .contentType(MediaType.parseMediaType(meta.getMimeType()))
                 .body(new InputStreamResource(inputStream));
@@ -68,12 +68,8 @@ public class WopiController {
     ) throws IOException {
         // 检查 lock
         String currentLock = lockService.getCurrentLock(fileId);
-        if (StringUtil.isNullOrEmpty(currentLock)) {
-            return ResponseEntity.status(HttpStatus.CONFLICT)
-                    .header(WopiHeaders.HEADER_X_WOPI_LOCK, "")
-                    .header(WopiHeaders.HEADER_X_WOPI_LOCK_FAILURE_REASON, "File is unlock")
-                    .build();
-        }else {
+        //System.out.println("content length "+request.getContentLength());
+        if (!StringUtil.isNullOrEmpty(currentLock)) {
             if (requestedLock == null || !requestedLock.equals(currentLock)) {
                 return ResponseEntity.status(HttpStatus.CONFLICT)
                         .header(WopiHeaders.HEADER_X_WOPI_LOCK, currentLock)
@@ -84,10 +80,20 @@ public class WopiController {
 
         // 保存文件内容
         fileService.saveFile(fileId, request.getInputStream());
+
+        if (StringUtil.isNullOrEmpty(currentLock)) {
+            if (request.getContentLength() == 0) {
+                return ResponseEntity.status(HttpStatus.CONFLICT)
+                        .header(WopiHeaders.HEADER_X_WOPI_LOCK, "")
+                        .header(WopiHeaders.HEADER_X_WOPI_LOCK_FAILURE_REASON, "File is unlock")
+                        .build();
+            }
+        }
+
         String newVersion = fileService.getFileVersion(fileId);
 
         return ResponseEntity.ok()
-                .header(WopiHeaders.HEADER_X_WOPI_LOCK,currentLock)
+//                .header(WopiHeaders.HEADER_X_WOPI_LOCK,currentLock)
                 .header(WopiHeaders.HEADER_X_WOPI_ITEM_VERSION, newVersion)
                 .build();
     }
@@ -99,14 +105,20 @@ public class WopiController {
                                      @RequestParam("access_token") String accessToken,
                                      @RequestHeader(value = WopiHeaders.HEADER_X_WOPI_OVERRIDE) String override,
                                      @RequestHeader(value = WopiHeaders.HEADER_X_WOPI_LOCK, required = false) String lockId,
-                                     @RequestHeader(value = WopiHeaders.HEADER_X_WOPI_OLD_LOCK, required = false) String oldLock
+                                     @RequestHeader(value = WopiHeaders.HEADER_X_WOPI_OLD_LOCK, required = false) String oldLock,
+                                     @RequestHeader(value = WopiHeaders.HEADER_X_WOPI_RELATIVE_TARGET, required = false) String relativeTarget,
+                                     @RequestHeader(value = WopiHeaders.HEADER_X_WOPI_SUGGESTED_TARGET, required = false) String suggestedTarget,
+                                     @RequestHeader(value = WopiHeaders.HEADER_X_WOPI_REQUESTED_NAME, required = false) String requestedName,
+                                     @RequestHeader(value = WopiHeaders.HEADER_X_WOPI_VALID_RELATIVE_TARGET, required = false) Boolean validRelativeTarget,
+                                     @RequestHeader(value = WopiHeaders.HEADER_X_WOPI_OVERWRITE_RELATIVE_TARGET, required = false) Boolean overwriteRelativeTarget,
+                                     HttpServletRequest request
     ) {
         switch (override.toUpperCase()) {
             case "LOCK":
-                if(StringUtil.isNullOrEmpty(oldLock)){
+                if (StringUtil.isNullOrEmpty(oldLock)) {
                     return handleLock(fileId, accessToken, lockId);
-                }else{
-                    return unlockAndRelock(fileId, accessToken, lockId,oldLock);
+                } else {
+                    return unlockAndRelock(fileId, accessToken, lockId, oldLock);
                 }
             case "GET_LOCK":
                 return handleGetLock(fileId, accessToken);
@@ -114,9 +126,90 @@ public class WopiController {
                 return refreshLock(fileId, accessToken, lockId);
             case "UNLOCK":
                 return unlock(fileId, accessToken, lockId);
+            case "PUT_RELATIVE":
+                return putRelative(relativeTarget, suggestedTarget, requestedName, validRelativeTarget, overwriteRelativeTarget, request);
+            case "DELETE":
+                return handleDeleteFile(fileId);
             default:
                 return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED)
                         .body("Unsupported WOPI operation: " + override);
+        }
+    }
+
+    private ResponseEntity<?> handleDeleteFile(String fileId) {
+        try {
+            if (!fileService.exists(fileId)) {
+                return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
+            }
+            fileService.deleteFile(fileId);
+            return ResponseEntity.ok().build();
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+        }
+    }
+
+    private ResponseEntity<?> putRelative(
+            String relativeTarget,
+            String suggestedTarget,
+            String requestedName,
+            Boolean validRelativeTarget,
+            Boolean overwriteRelativeTarget, HttpServletRequest request) {
+        String targetName = relativeTarget != null ? relativeTarget :
+                requestedName != null ? requestedName :
+                        suggestedTarget;
+
+        if (targetName == null || targetName.isEmpty()) {
+            return ResponseEntity.badRequest().body("No target file name provided.");
+        }
+
+        if (!StringUtil.isNullOrEmpty(relativeTarget) && !StringUtil.isNullOrEmpty(suggestedTarget)) {
+            return ResponseEntity.badRequest().body("No target file name provided.");
+        }
+
+        if(targetName.length()>512){
+            return ResponseEntity.badRequest().body("File name too long");
+        }
+
+        targetName = FileNameUtils.sanitizeFileName(targetName);
+        try {
+            String newFileId = fileService.generateFileId(targetName);
+            // 检查冲突
+            if (fileService.exists(newFileId)) {
+                String currentLock = lockService.getCurrentLock(newFileId);
+                if (!StringUtil.isNullOrEmpty(currentLock)) {
+                    return ResponseEntity.status(HttpStatus.CONFLICT)
+                            .header(WopiHeaders.HEADER_X_WOPI_LOCK, "")
+                            .header(WopiHeaders.HEADER_X_WOPI_LOCK_FAILURE_REASON, "File already exists.")
+                            .body(Map.of("msg", "File already exists."));
+                }
+                if (!Boolean.TRUE.equals(overwriteRelativeTarget) && StringUtil.isNullOrEmpty(suggestedTarget)) {
+                    return ResponseEntity.status(HttpStatus.CONFLICT)
+                            .header(WopiHeaders.HEADER_X_WOPI_LOCK, "")
+                            .header(WopiHeaders.HEADER_X_WOPI_LOCK_FAILURE_REASON, "File already exists.")
+                            .body(Map.of("msg", "File already exists."));
+                } else if (Boolean.TRUE.equals(validRelativeTarget) || !StringUtil.isNullOrEmpty(suggestedTarget)) {
+                    // 自动重命名
+                    newFileId = fileService.generateUniqueFileId(targetName);
+                }
+            }
+
+            // 写入文件
+            fileService.saveFile(newFileId, request.getInputStream());
+
+            // 构造响应
+            Map<String, Object> response = new HashMap<>();
+            response.put("Name", targetName);
+            response.put("Url", fileService.getFileAccessUrl(newFileId));
+            response.put("UserCanWrite", true);
+            response.put("HostViewUrl", fileService.getHostViewUrl(newFileId));
+            response.put("HostEditUrl", fileService.getHostEditUrl(newFileId));
+
+            return ResponseEntity.ok()
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(response);
+
+        } catch (IOException e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("File write error.");
         }
     }
 
@@ -166,7 +259,7 @@ public class WopiController {
 
         lockService.clearLock(fileId);
         return ResponseEntity.ok()
-                .header(WopiHeaders.HEADER_X_WOPI_ITEM_VERSION,fileService.getFileVersion(fileId))
+                .header(WopiHeaders.HEADER_X_WOPI_ITEM_VERSION, fileService.getFileVersion(fileId))
                 .build();
     }
 
@@ -219,7 +312,7 @@ public class WopiController {
             lockService.setLock(fileId, lockId);
             return ResponseEntity.ok()
                     .contentType(MediaType.APPLICATION_JSON)
-                    .header(WopiHeaders.HEADER_X_WOPI_ITEM_VERSION,fileService.getFileVersion(fileId))
+                    .header(WopiHeaders.HEADER_X_WOPI_ITEM_VERSION, fileService.getFileVersion(fileId))
                     .body(Map.of("SupportsUpdate", true));
         }
 
@@ -228,7 +321,7 @@ public class WopiController {
             lockService.refreshLock(fileId);
             return ResponseEntity.ok()
                     .contentType(MediaType.APPLICATION_JSON)
-                    .header(WopiHeaders.HEADER_X_WOPI_ITEM_VERSION,fileService.getFileVersion(fileId))
+                    .header(WopiHeaders.HEADER_X_WOPI_ITEM_VERSION, fileService.getFileVersion(fileId))
                     .body(Map.of("SupportsUpdate", true));
         }
 
@@ -239,14 +332,6 @@ public class WopiController {
                 .body("Lock mismatch");
     }
 
-    // 8. PutRelativeFile (POST)
-    @PostMapping("/{fileId}/contents/putrelativefile")
-    public ResponseEntity<PutRelativeFileResponse> putRelativeFile(@PathVariable String fileId,
-                                                                   @RequestBody byte[] newFileContent) {
-        // 用于保存为新文件，创建副本
-        return null;
-
-    }
 
     // 9. RenameFile (POST)
     @PostMapping("/{fileId}/renamefile")
@@ -257,12 +342,6 @@ public class WopiController {
 
     }
 
-    // 10. Optional: DeleteFile (非标准，但你可扩展)
-    @DeleteMapping("/{fileId}")
-    public ResponseEntity<Void> deleteFile(@PathVariable String fileId) {
-        // ...
-        return null;
 
-    }
 }
 

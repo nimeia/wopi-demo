@@ -13,6 +13,10 @@ public class WopiHeaders {
     public static final String HEADER_AUTHORIZATION = "Authorization";
     public static final String HEADER_X_WOPI_LOCK_FAILURE_REASON = "X-WOPI-LockFailureReason";
     public static final String HEADER_X_WOPI_LOCKED_BY_OTHER_INTERFACE = "X-WOPI-LockedByOtherInterface";
+    public static final String HEADER_X_WOPI_RELATIVE_TARGET = "X-WOPI-RelativeTarget";
+    public static final String HEADER_X_WOPI_SUGGESTED_TARGET = "X-WOPI-SuggestedTarget";
+    public static final String HEADER_X_WOPI_VALID_RELATIVE_TARGET = "X-WOPI-ValidRelativeTarget";
+    public static final String HEADER_X_WOPI_OVERWRITE_RELATIVE_TARGET = "X-WOPI-OverwriteRelativeTarget";
     public static final String HEADER_BEARER_ = "Bearer ";
     private final String accessToken;
     private final String lock;

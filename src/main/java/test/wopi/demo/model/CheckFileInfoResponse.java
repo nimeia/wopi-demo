@@ -366,6 +366,13 @@ public class CheckFileInfoResponse {
     private Boolean supportsUserInfo;
 
     /**
+     * Indicates whether the file can be deleted.
+     * A value of {@code true} means that the file deletion is supported, while
+     * a value of {@code false} means that the file cannot be deleted.
+     */
+    private Boolean supportsDeleteFile;
+
+    /**
      * 用户所属的租户的 ID。
      * 来源: CheckFileInfo Other Properties (可选/场景)
      */
@@ -1013,5 +1020,14 @@ public class CheckFileInfoResponse {
 
     public void setUserInfo(String userInfo) {
         this.userInfo = userInfo;
+    }
+
+    @JsonProperty("SupportsDeleteFile")
+    public Boolean getSupportsDeleteFile() {
+        return supportsDeleteFile;
+    }
+
+    public void setSupportsDeleteFile(Boolean supportsDeleteFile) {
+        this.supportsDeleteFile = supportsDeleteFile;
     }
 }

@@ -28,20 +28,20 @@ public class AccessTokenInterceptor implements HandlerInterceptor {
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
-        log.info("Request Method: {}", request.getMethod());
-        log.info("Request URI: {}", request.getRequestURI());
-        Enumeration<String> headerNames = request.getHeaderNames();
-        while (headerNames.hasMoreElements()) {
-            String headerName = headerNames.nextElement();
-            log.info("Header: {} -> {}", headerName, request.getHeader(headerName));
-        }
-
-        // Log request parameters
-        Enumeration<String> parameterNames = request.getParameterNames();
-        while (parameterNames.hasMoreElements()) {
-            String paramName = parameterNames.nextElement();
-            log.info("Parameter: {} -> {}", paramName, request.getParameter(paramName));
-        }
+//        log.info("Request Method: {}", request.getMethod());
+//        log.info("Request URI: {}", request.getRequestURI());
+//        Enumeration<String> headerNames = request.getHeaderNames();
+//        while (headerNames.hasMoreElements()) {
+//            String headerName = headerNames.nextElement();
+//            log.info("Header: {} -> {}", headerName, request.getHeader(headerName));
+//        }
+//
+//        // Log request parameters
+//        Enumeration<String> parameterNames = request.getParameterNames();
+//        while (parameterNames.hasMoreElements()) {
+//            String paramName = parameterNames.nextElement();
+//            log.info("Parameter: {} -> {}", paramName, request.getParameter(paramName));
+//        }
 
         // Log request body
         /*StringBuilder requestBody = new StringBuilder();
@@ -53,6 +53,7 @@ public class AccessTokenInterceptor implements HandlerInterceptor {
         }
         log.info("Request Body: {}", requestBody.toString());
         log.info("\n");*/
+        System.out.println("\n");
 
         // 1. 提取 access_token（支持 URL 参数 和 Authorization Header）
         String accessToken = request.getParameter("access_token");
