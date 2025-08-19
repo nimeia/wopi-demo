@@ -53,7 +53,7 @@ public class WopiDiscoveryParser {
 
     public static void main(String[] args) {
         try {
-            URL url = new URL("https://onenote.officeapps.live.com/hosting/discovery");
+            URL url = new URL("http://onlyoffice.mshome.net/hosting/discovery");
             try (InputStream inputStream = url.openStream()) {
                 List<WopiAction> actions = parseActions(inputStream);
                 for (WopiAction action : actions) {
@@ -66,17 +66,4 @@ public class WopiDiscoveryParser {
     }
 
 
-    public static void main(String[] args) {
-        try {
-            java.net.URL url = new java.net.URL("https://onenote.officeapps.live.com/hosting/discovery");
-            try (java.io.InputStream inputStream = url.openStream()) {
-                List<WopiAction> actions = parseActions(inputStream);
-                for (WopiAction action : actions) {
-                    System.out.println(action);
-                }
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-    }
 }

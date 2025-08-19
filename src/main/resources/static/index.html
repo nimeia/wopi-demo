@@ -30,11 +30,13 @@
      * - access_token: 用于认证的 token，必须通过 URL 参数传入
      * - officeUrl: Microsoft 365 WOPI 客户端（编辑/预览）的 URL（需要预先通过 discovery 获取）
      */
-    const wopiSrc = encodeURIComponent("http://192.168.0.238/wopi/files/test.docx");
+    const wopiSrc = encodeURIComponent("http://192.168.8.183:8080/wopi/files/test.docx");
     const accessToken = encodeURIComponent("MyAccessToken");
     // const officeUrl = "https://word-edit.officeapps.live.com/we/wordeditorframe.aspx";
-    const officeUrl = "https://word-edit.officeapps.live.com/we/wordeditorframe.aspx?" + "ui=en-us&amp;thm=1&amp;";
+    // const officeUrl = "https://word-edit.officeapps.live.com/we/wordeditorframe.aspx?" + "ui=en-us&amp;thm=1&amp;";
     // const officeUrl = "http://172.26.53.223:9980/hosting/wopi/convert-and-edit/doc/docx";
+
+    const officeUrl = "http://office-online/we/wordeditorframe.aspx";
 
     const fullUrl = `${officeUrl}?WOPISrc=${wopiSrc}&access_token=${accessToken}`;
 
